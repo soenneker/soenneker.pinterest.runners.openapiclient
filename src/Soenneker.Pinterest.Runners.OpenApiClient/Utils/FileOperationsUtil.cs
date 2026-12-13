@@ -68,10 +68,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         if (filePath == null)
             throw new InvalidOperationException("Pinterest OpenAPI document download failed.");
 
-        string rawDocument = await _fileUtil.Read(filePath, cancellationToken: cancellationToken);
-        string trimmedDocument = rawDocument.TrimStart();
-
-        if (!trimmedDocument.StartsWith('{') && !trimmedDocument.StartsWith('['))
+        if (!await StartsWithJsonContainer(filePath, cancellationToken))
         {
             string convertedFilePath = Path.Combine(gitDirectory, "openapi.converted.json");
             await _fileUtil.DeleteIfExists(convertedFilePath, cancellationToken: cancellationToken);
@@ -152,6 +149,21 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         {
             _logger.LogError(ex, "An error occurred while cleaning the directory: {DirectoryPath}", directoryPath);
         }
+    }
+
+    private async ValueTask<bool> StartsWithJsonContainer(string path, CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(_fileUtil.OpenRead(path, log: false));
+        var buffer = new char[128];
+        int count;
+        while ((count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)) != 0)
+        {
+            ReadOnlySpan<char> text = buffer.AsSpan(0, count).TrimStart();
+            if (!text.IsEmpty)
+                return text[0] is '{' or '[';
+        }
+
+        return false;
     }
 
     private async ValueTask BuildAndPush(string gitDirectory, CancellationToken cancellationToken)
